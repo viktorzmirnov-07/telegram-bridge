@@ -1,7 +1,7 @@
 """Chat parity and permission regression tests; no real Telegram or GPU requests."""
 import json
 import threading
-from unittest.mock import patch
+from unittest.mock import call, patch
 import bot
 import bot_chat
 from test_settings import SettingsTests
@@ -129,12 +129,46 @@ class ChatTests(SettingsTests):
         self.assertEqual(stopped,['own-prompt-id'])
         self.assertEqual(self.rows()[0]['state'],'stopped');self.assertEqual(self.rows()[1]['state'],'queued')
 
-    def test_stop_image_transport_is_targeted_and_waits_until_gone(self):
-        bridge=bot.Bridge()
-        with patch.object(bridge,'local',side_effect=[{}, {}, {'queue_running':[[0,'mine']], 'queue_pending':[[1,'other']]}]) as local:
-            self.assertFalse(bridge.stop_image('mine'))
-            self.assertEqual(local.call_args_list[0].args[2],{'delete':['mine']})
-            self.assertEqual(local.call_args_list[1].args[2],{'prompt_id':'mine'})
+    def test_stop_image_skips_an_absent_job(self):
+        bridge = bot.Bridge()
+        queue = {"queue_running": [[0, "other"]], "queue_pending": []}
+        with patch.object(bridge, "local", return_value=queue) as local:
+            self.assertTrue(bridge.stop_image("finished"))
+        local.assert_called_once_with(bot.COMFY, "/queue")
+
+    def test_stop_image_cancels_only_the_requested_pending_or_running_job(self):
+        bridge = bot.Bridge()
+        other_running = {"queue_running": [[0, "other"]], "queue_pending": []}
+        pending = {**other_running, "queue_pending": [[1, "mine"]]}
+        running = {"queue_running": [[1, "mine"]], "queue_pending": [[2, "other"]]}
+        for before, after, finished in [(pending, other_running, True),
+                                        (running, running, False),
+                                        (running, other_running, True)]:
+            with self.subTest(before=before, after=after):
+                with patch.object(bridge, "local", side_effect=[before, {"cancelled": True}, after]) as local:
+                    self.assertEqual(bridge.stop_image("mine"), finished)
+                self.assertEqual(local.call_args_list, [
+                    call(bot.COMFY, "/queue"),
+                    call(bot.COMFY, "/api/jobs/mine/cancel", {}, allow_empty=True),
+                    call(bot.COMFY, "/queue"),
+                ])
+
+    def test_empty_comfy_response_is_valid_only_for_successful_cancel(self):
+        bridge = bot.Bridge()
+        response = bot.requests.Response()
+        response.status_code = 200
+        response._content = b""
+        with patch.object(bridge.session, "request", return_value=response):
+            self.assertIsNone(bridge.local(bot.COMFY, "/api/jobs/mine/cancel", {}, allow_empty=True))
+            with self.assertRaises(bot.ApiError):
+                bridge.local(bot.COMFY, "/queue")
+            response._content = b"not JSON"
+            with self.assertRaises(bot.ApiError):
+                bridge.local(bot.COMFY, "/api/jobs/mine/cancel", {}, allow_empty=True)
+            response._content = b""
+            response.status_code = 503
+            with self.assertRaises(bot.ApiError):
+                bridge.local(bot.COMFY, "/api/jobs/mine/cancel", {}, allow_empty=True)
 
     def test_history_is_disabled_and_clear_removes_conversation_text(self):
         self.send('/discuss');self.send('First scene');self.step();self.step()

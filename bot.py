@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import threading
 import time
+from urllib.parse import quote
 
 import requests
 import bot_gallery
@@ -652,7 +653,7 @@ class Bridge:
         self.session = requests.Session()
         self.session.trust_env = False  # Local services must not go through an external proxy.
 
-    def local(self, base, path, data=None, timeout=30):
+    def local(self, base, path, data=None, timeout=30, *, allow_empty=False):
         headers = {}
         if base == BRIDGE and KEY_FILE:
             headers["X-Hub-Internal-Key"] = Path(KEY_FILE).read_text(encoding="utf-8").strip()
@@ -661,8 +662,10 @@ class Bridge:
                                             headers=headers, json=data, timeout=timeout, allow_redirects=False)
         except requests.RequestException:
             raise ApiError() from None
-        if not response.ok:
+        if not 200 <= response.status_code < 300:
             raise ApiError(response.status_code)
+        if allow_empty and not response.content:
+            return None
         try:
             return response.json()
         except ValueError:
@@ -687,11 +690,17 @@ class Bridge:
     def cancel_plan(self,request_id):
         return self.local(BRIDGE,'/api/telegram/chat/stop',{'requestId':request_id},timeout=10)
 
-    def stop_image(self,prompt_id):
-        self.local(COMFY,'/queue',{'delete':[prompt_id]})
-        self.local(COMFY,'/interrupt',{'prompt_id':prompt_id})
-        queue=self.local(COMFY,'/queue')
-        return not any(item[1]==prompt_id for group in ('queue_running','queue_pending') for item in queue.get(group,[]))
+    def stop_image(self, prompt_id):
+        def in_queue():
+            queue = self.local(COMFY, "/queue")
+            return any(item[1] == prompt_id for group in ("queue_running", "queue_pending")
+                       for item in queue[group])
+
+        if not in_queue():
+            return True
+        # ComfyUI checks the ID under its queue lock before interrupting a running job.
+        self.local(COMFY, f"/api/jobs/{quote(prompt_id, safe='')}/cancel", {}, allow_empty=True)
+        return not in_queue()
 
     def result(self, job):
         prompt_id = job["prompt_id"]
