@@ -1,6 +1,20 @@
 # Telegram Bridge
 
-A Windows Telegram bot and companion Mini App for queueing image requests, revising scenes, changing generation settings, and returning results to invited users. The bot talks to the existing Comfy Prompt Bridge and ComfyUI HTTP endpoints. Model files and the generation services are installed separately.
+A Windows Telegram bot and companion Mini App for creating images with ComfyUI. Invited users can describe a scene, refine the prompt, queue a render, and browse their results in Telegram.
+
+## Mini App preview
+
+| Chat | Gallery |
+| --- | --- |
+| <img src="docs/screenshots/mini-app-chat.png" width="320" alt="Bridge Studio Mini App showing an example mountain sunrise request, its result, and the prompt composer"> | <img src="docs/screenshots/mini-app-gallery.png" width="320" alt="Bridge Studio gallery with four demo landscape images arranged in two columns"> |
+
+The screenshots use a demo conversation and illustration fixtures.
+
+- **Chat** offers discussion, automatic generation, and prompt-only modes. Saved requests can continue after you close the Mini App.
+- **Gallery** lets you revisit and save completed images. Starting a new conversation preserves previous results in the gallery.
+- **Generation controls** let authorized users select an installed model or workflow, adjust the aspect ratio and quality, and choose LoRAs.
+
+Telegram Bridge runs the queue on your Windows machine. It calls the separately installed Comfy Prompt Bridge and ComfyUI HTTP endpoints, then returns the resulting image to Telegram.
 
 ## Local setup
 
